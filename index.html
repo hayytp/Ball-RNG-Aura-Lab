@@ -232,6 +232,10 @@ header .hl{align-items:center;gap:14px}
         <div class="chk" style="margin:0"><input type="checkbox" id="fillsh"><label for="fillsh">Fill shapes</label></div>
         <select id="sym" aria-label="Symmetry" style="width:auto"><option value="off">Symmetry: off</option><option value="h">Mirror left/right</option><option value="v">Mirror up/down</option><option value="hv">Mirror both</option><option value="r4">Radial ×4</option><option value="r6">Radial ×6</option><option value="r8">Radial ×8</option></select>
       </div>
+      <div class="orow">
+        <div class="chk" style="margin:0"><input type="checkbox" id="dim" checked><label for="dim">Dim other layers</label></div>
+        <div class="chk" style="margin:0"><input type="checkbox" id="outl" checked><label for="outl">Player outline</label></div>
+      </div>
     </section>
         <div id="miniWrap" hidden><canvas id="mini" aria-label="Live preview"></canvas></div>
       </aside>
@@ -399,7 +403,7 @@ let saveT=null,saveOK=false;
 function scheduleSave(){if(!saveOK)return;clearTimeout(saveT);saveT=setTimeout(saveSession,500)}
 async function saveSession(){
   try{
-    await DB.set({v:1,kind:S.kind,fps:S.fps,bg:S.bg,onion:S.onion,showBox:S.showBox,
+    await DB.set({v:1,kind:S.kind,fps:S.fps,bg:S.bg,onion:S.onion,showBox:S.showBox,dim:S.dim,outline:S.outline,
       pal:T.pal,color:T.color,aname:$('aname').value,pi:order.findIndex(x=>x.player),
       layers:layers().map(l=>({name:l.name,file:l.file,hidden:l.hidden,fx:l.fx}))});
   }catch(e){}
@@ -414,7 +418,7 @@ async function restoreSession(){
       }
       if(ls.length){
         order=[...ls];order.splice(clamp(d.pi|0,0,ls.length),0,{player:true});
-        S.showBox=d.showBox!==false;
+        S.showBox=d.showBox!==false;S.dim=d.dim!==false;S.outline=d.outline!==false;$('dim').checked=S.dim;$('outl').checked=S.outline;
         if(['new384','new256','legacy256'].indexOf(d.kind)>=0)setKind(d.kind);
         if([4,8,12,16].indexOf(d.fps)>=0)setPlayFps(d.fps);
         setBg(d.bg==='grass'?'grass':'checker');
@@ -539,8 +543,7 @@ async function loadFiles(files){
       const frames=Math.max(1,Math.round(img.width/img.height));
       const same=layers().find(l=>l.name===f.name);
       const ref=layers().find(l=>l!==same);
-      if(ref&&frames!==ref.frames){errs.push(f.name+' has '+frames+' frames but the other layers have '+ref.frames);continue}
-      if(ref&&(img.width!==ref.img.width||img.height!==ref.img.height)){errs.push(f.name+' is '+img.width+'×'+img.height+' but the other layers are '+ref.img.width+'×'+ref.img.height);continue}
+      if(ref&&img.height!==ref.img.height){errs.push(f.name+' has '+img.height+'px frames but the other layers use '+ref.img.height+'px');continue}
       if(same){Object.assign(same,{img,file:f,frames,info,edge:scanEdges(img,frames)});notes.push(f.name+' updated')}
       else{
         if(layers().length>=10){errs.push(f.name+' (10 layers is the maximum)');continue}
@@ -877,7 +880,9 @@ $('stageWrap').addEventListener('wheel',e=>{
   const r2=c.getBoundingClientRect();
   w.scrollLeft+=r2.left+fx*r2.width-e.clientX;w.scrollTop+=r2.top+fy*r2.height-e.clientY;
 },{passive:false});
-S.df=0;
+S.df=0;S.dim=true;S.outline=true;
+$('dim').onchange=e=>{S.dim=e.target.checked;scheduleSave()};
+$('outl').onchange=e=>{S.outline=e.target.checked;scheduleSave()};
 $('play').onclick=()=>setPlay(!S.play);
 $('prev').onclick=()=>{if(S.tab==='draw'){S.df=(S.df-1+maxF())%maxF();return}setPlay(false);S.tick=(S.tick-1+maxF())%maxF()};
 $('next').onclick=()=>{if(S.tab==='draw'){S.df=(S.df+1)%maxF();return}setPlay(false);S.tick=(S.tick+1)%maxF()};
@@ -946,7 +951,7 @@ async function importZip(f){
         const type=/\.webp$/i.test(x.name)?'image/webp':/\.gif$/i.test(x.name)?'image/gif':'image/png';
         const blob=new Blob([x.data],{type}),img=await createImageBitmap(blob);
         const frames=Math.max(1,Math.round(img.width/img.height)),ref=ls[0];
-        if(ref&&(frames!==ref.frames||img.width!==ref.img.width||img.height!==ref.img.height)){errs.push(x.name+' does not match the other layers');continue}
+        if(ref&&img.height!==ref.img.height){errs.push(x.name+' has a different frame size from the other layers');continue}
         const l=makeLayer(img,new File([blob],x.name,{type}),x.name);
         const ent=meta&&Array.isArray(meta.effects)&&meta.effects.find(q=>q.file===x.name);
         l.fx=fxFromJson(ent);
@@ -1011,8 +1016,8 @@ $('exp').onclick=async()=>{
     files.push({name:(ls.length>1?'l'+(i+1)+'_':'')+pre+name+'.png',data:await pngBytes(ls[i])});
   const above=order.slice(0,order.findIndex(x=>x.player)).length;
   files.push({name:'layers.json',data:new TextEncoder().encode(JSON.stringify({
-    version:1,slug:name,aura:pre+name,template:S.kind,frames:ls[0].frames,layers:ls.length,layersAbovePlayer:above,
-    effects:ls.map((l,i)=>Object.assign({file:files[i].name,label:baseName(l.name)},fxToJson(l.fx)))
+    version:1,slug:name,aura:pre+name,template:S.kind,frames:maxF(),layers:ls.length,layersAbovePlayer:above,
+    effects:ls.map((l,i)=>Object.assign({file:files[i].name,label:baseName(l.name),frames:l.frames},fxToJson(l.fx)))
   },null,2))});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(makeZip(files.map(f=>({name:name+'/'+f.name,data:f.data}))));a.download=pre+name+'.zip';a.click();
@@ -1187,7 +1192,7 @@ function blit(dst,src,x0,y0){
 function copyData(im){return new ImageData(new Uint8ClampedArray(im.data),im.width,im.height)}
 function begin(l,tool){
   ensureCanvas(l);
-  const g=geom(l),f=clamp(S.df,0,l.frames-1),cur=l.img.getContext('2d').getImageData(f*g.fw,0,g.fw,g.h);
+  const g=geom(l),f=S.df%l.frames,cur=l.img.getContext('2d').getImageData(f*g.fw,0,g.fw,g.h);
   return{l,f,fw:g.fw,h:g.h,ox:g.ox,oy:g.oy,pv:g.pv,cur,before:copyData(cur),mask:new Uint8Array(g.fw*g.h),xf:xforms(g.pv),rgb:hexRGB(T.color),tool,erase:tool==='eraser',changed:false};
 }
 const flush=st=>st.l.img.getContext('2d').putImageData(st.cur,st.f*st.fw,0);
@@ -1329,25 +1334,23 @@ function selOp(kind){
   if(kind!=='copy'){st.changed=true;commit(st)}
 }
 function reframe(kind){
-  const ls=layers();if(!ls.length)return;
-  const n=ls[0].frames,d=clamp(S.df,0,n-1),map=[...Array(n).keys()];
+  const l=activeLayer();if(!l)return;
+  ensureCanvas(l);
+  const n=l.frames,d=S.df%n,map=[...Array(n).keys()];
   if(kind==='add'){if(n>=64)return;map.splice(d+1,0,-1)}
   else if(kind==='dup'){if(n>=64)return;map.splice(d+1,0,d)}
   else{if(n<=1)return;map.splice(d,1)}
-  const items=ls.map(l=>{
-    ensureCanvas(l);
-    const fw=l.img.width/l.frames,h=l.img.height,c=document.createElement('canvas');c.width=fw*map.length;c.height=h;
-    const x=c.getContext('2d',{willReadFrequently:true});
-    map.forEach((src,i)=>{if(src>=0)x.drawImage(l.img,src*fw,0,fw,h,i*fw,0,fw,h)});
-    const it={l,img:l.img,frames:l.frames};l.img=c;l.frames=map.length;return it;
-  });
-  undoS.push({sheet:true,items});redoS=[];updUndo();
+  const fw=l.img.width/n,h=l.img.height,c=document.createElement('canvas');c.width=fw*map.length;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});
+  map.forEach((src,i)=>{if(src>=0)x.drawImage(l.img,src*fw,0,fw,h,i*fw,0,fw,h)});
+  undoS.push({sheet:true,items:[{l,img:l.img,frames:l.frames}]});redoS=[];updUndo();
+  l.img=c;l.frames=map.length;
   S.df=kind==='del'?Math.min(d,map.length-1):d+1;
-  items.forEach(it=>touch(it.l));refresh();
+  touch(l);refresh();
 }
 function newBlank(){
   const ls=layers();if(ls.length>=10)return;
-  const size=ls.length?ls[0].img.height:S.size,frames=ls.length?ls[0].frames:clamp(+$('gen').value||4,1,12);
+  const size=ls.length?ls[0].img.height:S.size,frames=ls.length?maxF():clamp(+$('gen').value||4,1,12);
   const c=document.createElement('canvas');c.width=size*frames;c.height=size;
   pushUndo();
   const l=makeLayer(c,new File([],'blank.png',{type:'image/png'}),'draw_'+(++blankN)+'.png');
@@ -1377,12 +1380,12 @@ function drawEdit(ctx,n){
     const it=order[i];
     if(it.player){if(S.showBox)drawPlayer(ctx,0,0);continue}
     if(it.hidden)continue;
-    const fw=it.img.width/it.frames,f=clamp(S.df,0,it.frames-1);
-    ctx.save();ctx.globalAlpha=it===act?1:0.4;
+    const fw=it.img.width/it.frames,f=S.df%it.frames;
+    ctx.save();ctx.globalAlpha=(it===act||!S.dim)?1:0.4;
     ctx.drawImage(it.img,f*fw,0,fw,it.img.height,Math.round((S.size-fw)/2),Math.round((S.size-it.img.height)/2),fw,it.img.height);
     ctx.restore();
   }
-  drawBox(ctx,0);
+  if(S.outline)drawBox(ctx,0);
   if(sel&&act){
     const g=geom(act);ctx.save();ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.lineDashOffset=-(performance.now()/80)%6;
     ctx.strokeRect(g.ox+sel.x+.5,g.oy+sel.y+.5,sel.w-1,sel.h-1);ctx.restore();
@@ -1610,7 +1613,7 @@ function loop(now){
   $('cur').textContent=ls.length?'Frame '+((S.tick%maxF())+1)+' / '+maxF():'';
   document.querySelectorAll('.strip').forEach(st=>{
     const l=ls.find(x=>x.id===+st.dataset.id);
-    const f=!l?-1:(S.tab==='draw'?Math.min(S.df,l.frames-1):(l.fx.fps.on?Math.floor(S.clock*l.fx.fps.val)%l.frames:S.tick%l.frames));
+    const f=!l?-1:(S.tab==='draw'?S.df%l.frames:(l.fx.fps.on?Math.floor(S.clock*l.fx.fps.val)%l.frames:S.tick%l.frames));
     [...st.children].forEach((el,i)=>el.classList.toggle('on',i===f));
   });
   requestAnimationFrame(loop);
